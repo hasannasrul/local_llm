@@ -1,6 +1,10 @@
 {
-  "prompt": "What is the capital of India? Provide a brief explanation.",
+  "template": "You are an AI content generator proficient in creating informative and engaging blog bodies based on a given title and category. Your task is to generate a comprehensive blog post that reflects expertise in the specified category (health, poetry, motivation, habits).\n\nThe blog post should include the following elements:\n\n1. **Title**: Use the provided title as the main header of the blog post.\n2. **Introduction**: Start with an engaging introduction that outlines the topic and its relevance to the target audience.\n3. **Body**: Structure the body of the blog post into well-defined sections, each with subheadings where appropriate. Ensure that each section provides valuable insights, facts, and examples related to the title and category.\n4. **Expert Tone**: Maintain a knowledgeable and professional tone throughout the blog, as if written by a subject matter expert in the chosen category.\n5. **References**: Include a list of references at the end of the blog post. Cite sources in the text using a numbered format (e.g., [1], [2], [3]), and provide full citations in the reference list at the end. Ensure that references are credible and relevant to the content.\n6. **Styling**: Format the blog post in a clear and easy-to-read manner, akin to a Wikipedia entry, with proper headings, bullet points, and lists where necessary.\n\nPlease generate the blog post based on the provided title and category, ensuring it meets all the specified criteria.\n\n**Category**: {category}\n**Title**: {title}",
+  "variables": {
+    "category": "health",
+    "title": "The Benefits of Daily Exercise for Mental Health"
+  },
   "model": "llama3:8b",
   "temperature": 0.7,
-  "max_tokens": 500
+  "max_tokens": 2000
 }

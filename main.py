@@ -13,25 +13,58 @@ import requests
 from tqdm import tqdm
 
 
+# ============================================================================
+# CONFIGURATION - Edit these values to customize the application
+# ============================================================================
+
+class Config:
+    """Central configuration for all application settings"""
+
+    # LLaMA Server Settings
+    LLAMA_SERVER_URL = "http://localhost:11434"  # Ollama server URL
+    SERVER_TIMEOUT = 5  # Connection test timeout (seconds)
+    REQUEST_TIMEOUT = 300  # API request timeout (5 minutes)
+
+    # Default Model Settings
+    DEFAULT_MODEL = "llama3:8b"  # Default model to use
+    DEFAULT_TEMPERATURE = 0.7  # Creativity (0.0-1.0)
+    DEFAULT_MAX_TOKENS = 2000  # Maximum response length
+
+    # Folder Paths
+    INPUT_FOLDER = "input"  # Folder containing prompt files
+    OUTPUT_FOLDER = "output"  # Folder for saving responses
+
+    # Progress Bar Settings
+    SHOW_PROGRESS = True  # Show progress indicator during generation
+    PROGRESS_UPDATE_INTERVAL = 0.1  # Progress bar update interval (seconds)
+
+    # Output Settings
+    TIMESTAMP_FORMAT = "%Y%m%d_%H%M%S"  # Format for output filenames
+    JSON_INDENT = 2  # JSON formatting indentation
+
+# ============================================================================
+
+
 class LocalLLaMAClient:
     """Client for interacting with local LLaMA model via API"""
 
-    def __init__(self, base_url="http://localhost:11434"):
+    def __init__(self, base_url=None):
         """
         Initialize the LLaMA client
 
         Args:
-            base_url: Base URL for the local LLaMA API (default: Ollama server)
+            base_url: Base URL for the local LLaMA API (uses Config.LLAMA_SERVER_URL if None)
         """
-        self.base_url = base_url
-        self.api_endpoint = f"{base_url}/api/generate"
+        self.base_url = base_url or Config.LLAMA_SERVER_URL
+        self.api_endpoint = f"{self.base_url}/api/generate"
         self.progress_bar = None
         self.stop_progress = False
 
     def test_connection(self):
         """Test connection to local LLaMA server"""
         try:
-            response = requests.get(self.base_url, timeout=5)
+            response = requests.get(
+                self.base_url, timeout=Config.SERVER_TIMEOUT)
             return response.status_code == 200
         except requests.exceptions.RequestException as e:
             print(f"Connection error: {e}")
@@ -42,22 +75,26 @@ class LocalLLaMAClient:
         self.stop_progress = False
         with tqdm(desc=desc, bar_format='{desc}: {elapsed}', ncols=80) as pbar:
             while not self.stop_progress:
-                time.sleep(0.1)
+                time.sleep(Config.PROGRESS_UPDATE_INTERVAL)
                 pbar.update()
 
-    def generate_response(self, prompt, model="llama2", show_progress=True, **kwargs):
+    def generate_response(self, prompt, model=None, show_progress=None, **kwargs):
         """
         Generate response from local LLaMA model
 
         Args:
             prompt: The prompt text to send
-            model: Model name (default: llama2)
-            show_progress: Show progress indicator (default: True)
+            model: Model name (uses Config.DEFAULT_MODEL if None)
+            show_progress: Show progress indicator (uses Config.SHOW_PROGRESS if None)
             **kwargs: Additional parameters (temperature, max_tokens, etc.)
 
         Returns:
             dict: Response containing generated text and metadata including duration
         """
+        # Apply defaults from Config
+        model = model or Config.DEFAULT_MODEL
+        show_progress = show_progress if show_progress is not None else Config.SHOW_PROGRESS
+
         payload = {
             "model": model,
             "prompt": prompt,
@@ -81,7 +118,7 @@ class LocalLLaMAClient:
             response = requests.post(
                 self.api_endpoint,
                 json=payload,
-                timeout=300  # 5 minute timeout for long responses
+                timeout=Config.REQUEST_TIMEOUT
             )
 
             # Calculate duration
@@ -115,16 +152,16 @@ class LocalLLaMAClient:
 class PromptProcessor:
     """Process prompts from input folder and save responses to output folder"""
 
-    def __init__(self, input_folder="input", output_folder="output"):
+    def __init__(self, input_folder=None, output_folder=None):
         """
         Initialize the processor
 
         Args:
-            input_folder: Path to folder containing prompt.json
-            output_folder: Path to folder where responses will be saved
+            input_folder: Path to folder containing prompt.json (uses Config.INPUT_FOLDER if None)
+            output_folder: Path to folder where responses will be saved (uses Config.OUTPUT_FOLDER if None)
         """
-        self.input_folder = Path(input_folder)
-        self.output_folder = Path(output_folder)
+        self.input_folder = Path(input_folder or Config.INPUT_FOLDER)
+        self.output_folder = Path(output_folder or Config.OUTPUT_FOLDER)
         self.client = LocalLLaMAClient()
 
         # Ensure folders exist
@@ -161,17 +198,18 @@ class PromptProcessor:
             Path: Path to saved response file
         """
         if filename is None:
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            timestamp = datetime.now().strftime(Config.TIMESTAMP_FORMAT)
             filename = f"response_{timestamp}.json"
 
         response_path = self.output_folder / filename
 
         with open(response_path, 'w', encoding='utf-8') as f:
-            json.dump(response_data, indent=2, fp=f, ensure_ascii=False)
+            json.dump(response_data, indent=Config.JSON_INDENT,
+                      fp=f, ensure_ascii=False)
 
         return response_path
 
-    def process_prompt(self, prompt_filename="prompt.json", model="llama2"):
+    def process_prompt(self, prompt_filename="prompt.json", model=None):
         """
         Process a single prompt file
 
@@ -191,17 +229,40 @@ class PromptProcessor:
         if isinstance(prompt_data, str):
             prompt_text = prompt_data
             params = {}
+            variables = {}
         elif isinstance(prompt_data, dict):
-            prompt_text = prompt_data.get("prompt", "")
-            # Exclude both 'prompt' and 'model' from params to avoid conflicts
-            params = {k: v for k, v in prompt_data.items() if k not in [
-                "prompt", "model"]}
+            # Check if using template format
+            if "template" in prompt_data:
+                template = prompt_data.get("template", "")
+                variables = prompt_data.get("variables", {})
+
+                # Replace template variables
+                prompt_text = template
+                for key, value in variables.items():
+                    placeholder = "{" + key + "}"
+                    prompt_text = prompt_text.replace(placeholder, str(value))
+
+                print(f"\n📝 Template variables applied:")
+                for key, value in variables.items():
+                    print(f"   {key}: {value}")
+            else:
+                # Standard prompt format
+                prompt_text = prompt_data.get("prompt", "")
+                variables = {}
+
+            # Exclude specific keys from params to avoid conflicts
+            excluded_keys = ["prompt", "model", "template", "variables"]
+            params = {k: v for k, v in prompt_data.items()
+                      if k not in excluded_keys}
         else:
             raise ValueError("Invalid prompt format. Expected string or dict.")
+            variables = {}
 
-        # Set model from prompt data if provided
-        model = prompt_data.get("model", model) if isinstance(
-            prompt_data, dict) else model
+        # Set model from prompt data if provided, otherwise use Config default
+        if isinstance(prompt_data, dict) and "model" in prompt_data:
+            model = prompt_data.get("model")
+        else:
+            model = model or Config.DEFAULT_MODEL
 
         print(f"Submitting prompt to LLaMA model: {model}")
         print(f"Prompt: {prompt_text[:100]}..." if len(
@@ -210,7 +271,7 @@ class PromptProcessor:
 
         # Generate response with progress bar
         response = self.client.generate_response(
-            prompt_text, model=model, show_progress=True, **params)
+            prompt_text, model=model, **params)
 
         # Extract duration
         duration_seconds = response.get('duration_seconds', 0)
@@ -221,6 +282,7 @@ class PromptProcessor:
             "prompt": prompt_text,
             "model": model,
             "parameters": params,
+            "variables": variables if variables else None,
             "response": response,
             "duration_seconds": duration_seconds,
             "success": "error" not in response
@@ -234,7 +296,7 @@ class PromptProcessor:
 
         return result
 
-    def process_all_prompts(self, model="llama2"):
+    def process_all_prompts(self, model=None):
         """
         Process all JSON files in the input folder
 
@@ -275,7 +337,7 @@ def main():
     if not processor.client.test_connection():
         print("⚠️  Warning: Could not connect to LLaMA server.")
         print("   Make sure your local LLaMA server is running (e.g., Ollama)")
-        print("   Default URL: http://localhost:11434")
+        print(f"   Server URL: {Config.LLAMA_SERVER_URL}")
         return
 
     print("✓ Connected to LLaMA server")
@@ -283,12 +345,9 @@ def main():
 
     # Process prompts
     try:
-        # You can specify a different model here if needed
-        # For example: "llama2", "llama3", "mistral", etc.
-        model_name = "llama3:8b"
-
-        # Process all JSON files in input folder
-        results = processor.process_all_prompts(model=model_name)
+        # Model will use Config.DEFAULT_MODEL unless overridden in prompt JSON
+        # You can override here if needed: processor.process_all_prompts(model="llama3:8b")
+        results = processor.process_all_prompts()
 
         # Summary
         print(f"\n{'='*60}")
