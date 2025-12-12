@@ -1,0 +1,6 @@
+{
+  "prompt": "What is the capital of India? Provide a brief explanation.",
+  "model": "llama3:8b",
+  "temperature": 0.7,
+  "max_tokens": 500
+}
